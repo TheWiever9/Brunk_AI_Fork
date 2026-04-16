@@ -1,0 +1,238 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 218 28% 9%;
+  --foreground: 210 33% 96%;
+  --card: 220 24% 13%;
+  --card-foreground: 210 33% 96%;
+  --primary: 28 92% 56%;
+  --primary-foreground: 220 28% 11%;
+  --secondary: 218 21% 20%;
+  --secondary-foreground: 210 33% 96%;
+  --muted: 220 18% 16%;
+  --muted-foreground: 216 15% 72%;
+  --border: 220 16% 25%;
+  --input: 220 16% 28%;
+  --ring: 28 92% 56%;
+  --glow-secondary: 205 65% 42%;
+  --radius: 14px;
+}
+
+:root[data-theme="amber"] {
+  --primary: 28 92% 56%;
+  --ring: 28 92% 56%;
+}
+
+:root[data-theme="emerald"] {
+  --primary: 158 84% 45%;
+  --ring: 158 84% 45%;
+}
+
+:root[data-theme="sky"] {
+  --primary: 199 89% 48%;
+  --ring: 199 89% 48%;
+}
+
+:root[data-theme="rose"] {
+  --primary: 347 89% 60%;
+  --ring: 347 89% 60%;
+}
+
+:root[data-theme="orange"] {
+  --primary: 24 95% 53%;
+  --ring: 24 95% 53%;
+}
+
+:root[data-theme="teal"] {
+  --primary: 172 80% 40%;
+  --ring: 172 80% 40%;
+}
+
+:root[data-theme="indigo"] {
+  --primary: 239 84% 67%;
+  --ring: 239 84% 67%;
+}
+
+:root[data-theme="lime"] {
+  --primary: 84 81% 44%;
+  --ring: 84 81% 44%;
+}
+
+:root[data-theme="violet"] {
+  --primary: 258 90% 66%;
+  --ring: 258 90% 66%;
+}
+
+:root[data-theme="cyan"] {
+  --primary: 187 94% 43%;
+  --ring: 187 94% 43%;
+}
+
+:root[data-theme="red"] {
+  --primary: 0 84% 60%;
+  --ring: 0 84% 60%;
+}
+
+:root[data-theme="fuchsia"] {
+  --primary: 292 84% 61%;
+  --ring: 292 84% 61%;
+}
+
+:root[data-surface="midnight"] {
+  --background: 218 28% 9%;
+  --card: 220 24% 13%;
+  --secondary: 218 21% 20%;
+  --muted: 220 18% 16%;
+  --border: 220 16% 25%;
+  --input: 220 16% 28%;
+  --glow-secondary: 205 65% 42%;
+}
+
+:root[data-surface="slate"] {
+  --background: 220 22% 11%;
+  --card: 221 20% 15%;
+  --secondary: 219 16% 22%;
+  --muted: 220 13% 18%;
+  --border: 218 14% 29%;
+  --input: 218 14% 31%;
+  --glow-secondary: 195 70% 45%;
+}
+
+:root[data-surface="graphite"] {
+  --background: 223 17% 8%;
+  --card: 222 14% 12%;
+  --secondary: 223 11% 18%;
+  --muted: 223 10% 15%;
+  --border: 221 10% 24%;
+  --input: 221 10% 26%;
+  --glow-secondary: 265 40% 45%;
+}
+
+:root[data-mode="light"] {
+  --background: 30 22% 97%;
+  --foreground: 220 35% 16%;
+  --card: 0 0% 100%;
+  --card-foreground: 220 35% 16%;
+  --secondary: 32 22% 92%;
+  --secondary-foreground: 220 35% 16%;
+  --muted: 30 18% 90%;
+  --muted-foreground: 220 15% 42%;
+  --border: 28 16% 82%;
+  --input: 28 16% 80%;
+  --glow-secondary: 198 75% 46%;
+}
+
+:root[data-mode="light"][data-surface="midnight"] {
+  --background: 36 24% 96%;
+  --card: 0 0% 100%;
+  --secondary: 30 26% 91%;
+  --muted: 33 20% 88%;
+  --border: 30 16% 80%;
+  --input: 30 16% 78%;
+}
+
+:root[data-mode="light"][data-surface="slate"] {
+  --background: 212 32% 96%;
+  --card: 0 0% 100%;
+  --secondary: 210 28% 92%;
+  --muted: 212 22% 88%;
+  --border: 214 18% 81%;
+  --input: 214 18% 79%;
+}
+
+:root[data-mode="light"][data-surface="graphite"] {
+  --background: 214 20% 94%;
+  --card: 0 0% 100%;
+  --secondary: 214 16% 90%;
+  --muted: 214 13% 86%;
+  --border: 214 14% 78%;
+  --input: 214 14% 76%;
+}
+
+:root[data-radius="soft"] {
+  --radius: 14px;
+}
+
+:root[data-radius="round"] {
+  --radius: 20px;
+}
+
+:root[data-radius="pill"] {
+  --radius: 28px;
+}
+
+* {
+  @apply border-border;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-background text-foreground antialiased;
+  background-image:
+    radial-gradient(
+      circle at 10% 0%,
+      hsl(var(--primary) / 0.2),
+      transparent 45%
+    ),
+    radial-gradient(
+      circle at 88% 8%,
+      hsl(var(--glow-secondary) / 0.24),
+      transparent 42%
+    ),
+    linear-gradient(180deg, hsl(221 31% 10%), hsl(220 27% 8%));
+}
+
+:root[data-mode="light"] body {
+  background-image:
+    radial-gradient(
+      circle at 8% 0%,
+      hsl(var(--primary) / 0.16),
+      transparent 45%
+    ),
+    radial-gradient(
+      circle at 86% 6%,
+      hsl(var(--glow-secondary) / 0.15),
+      transparent 40%
+    ),
+    linear-gradient(180deg, hsl(34 30% 98%), hsl(212 30% 95%));
+}
+
+.modern-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--primary) / 0.65) hsl(var(--muted));
+}
+
+.modern-scrollbar::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.modern-scrollbar::-webkit-scrollbar-track {
+  background: hsl(var(--muted));
+  border-radius: 9999px;
+}
+
+.modern-scrollbar::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    hsl(var(--primary) / 0.95),
+    hsl(var(--primary) / 0.6)
+  );
+  border: 2px solid hsl(var(--muted));
+  border-radius: 9999px;
+}
+
+.modern-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    180deg,
+    hsl(var(--primary) / 1),
+    hsl(var(--primary) / 0.75)
+  );
+}
