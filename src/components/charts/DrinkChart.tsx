@@ -15,18 +15,40 @@ export function DrinkChart({
   drink,
   heightClassName = "h-80",
   extendToTimestamp,
+  windowMs = 60 * 60 * 1000,
 }: {
   drink: Drink;
   heightClassName?: string;
   extendToTimestamp?: number;
+  windowMs?: number;
 }) {
   const data = useMemo(() => {
-    const mapped = drink.history.map((item) => ({
+    const endTimestamp = extendToTimestamp ?? Date.now();
+    const startTimestamp = endTimestamp - windowMs;
+    const sortedHistory = [...drink.history].sort(
+      (a, b) => a.timestamp - b.timestamp,
+    );
+    const pointBeforeWindow = [...sortedHistory]
+      .reverse()
+      .find((item) => item.timestamp < startTimestamp);
+    const pointsInWindow = sortedHistory.filter(
+      (item) => item.timestamp >= startTimestamp && item.timestamp <= endTimestamp,
+    );
+    const scopedHistory = pointBeforeWindow
+      ? [
+          {
+            timestamp: startTimestamp,
+            price: pointBeforeWindow.price,
+          },
+          ...pointsInWindow,
+        ]
+      : pointsInWindow;
+
+    const mapped = scopedHistory.map((item) => ({
       ...item,
       label: new Date(item.timestamp).toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
-        second: "2-digit",
         hour12: false,
       }),
     }));
@@ -47,14 +69,18 @@ export function DrinkChart({
         label: new Date(extendToTimestamp).toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
-          second: "2-digit",
           hour12: false,
         }),
       });
     }
 
     return mapped;
-  }, [drink.history, extendToTimestamp]);
+  }, [drink.history, extendToTimestamp, windowMs]);
+
+  const xDomain = useMemo(() => {
+    const endTimestamp = extendToTimestamp ?? Date.now();
+    return [endTimestamp - windowMs, endTimestamp] as const;
+  }, [extendToTimestamp, windowMs]);
 
   const isOverBase = drink.currentPrice > drink.basePrice;
   const isUnderBase = drink.currentPrice < drink.basePrice;
@@ -68,15 +94,14 @@ export function DrinkChart({
   }`;
 
   const [yMin, yMax] = useMemo(() => {
-    const prices = data.map((item) => item.price);
-    const minPrice = Math.min(drink.basePrice, ...prices);
-    const maxPrice = Math.max(drink.basePrice, ...prices);
+    const minPrice = Math.min(drink.basePrice, drink.minPrice);
+    const maxPrice = Math.max(drink.basePrice, drink.maxPrice);
     const padding = Math.max((maxPrice - minPrice) * 0.15, 0.1);
     return [
       Number(Math.max(0, minPrice - padding).toFixed(2)),
       Number((maxPrice + padding).toFixed(2)),
     ];
-  }, [data, drink.basePrice]);
+  }, [drink.basePrice, drink.maxPrice, drink.minPrice]);
 
   return (
     <div className={`${heightClassName} w-full`}>
@@ -93,9 +118,18 @@ export function DrinkChart({
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
           <XAxis
-            dataKey="label"
+            dataKey="timestamp"
+            type="number"
+            domain={[xDomain[0], xDomain[1]]}
             tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }}
             minTickGap={20}
+            tickFormatter={(value: number) =>
+              new Date(value).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+              })
+            }
           />
           <YAxis
             tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }}
@@ -112,7 +146,14 @@ export function DrinkChart({
                   ? "Onder basis"
                   : "Op basis",
             ]}
-            labelFormatter={(label) => `Tijd ${label}`}
+            labelFormatter={(label) =>
+              `Tijd ${new Date(Number(label)).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+                hour12: false,
+              })}`
+            }
             contentStyle={{
               background: "hsl(var(--card))",
               border: "1px solid hsl(var(--border))",
@@ -140,6 +181,7 @@ export function DrinkChart({
             stroke={strokeColor}
             strokeWidth={4}
             fill={`url(#${gradientId})`}
+            isAnimationActive={false}
           />
         </AreaChart>
       </ResponsiveContainer>

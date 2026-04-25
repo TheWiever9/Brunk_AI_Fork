@@ -193,6 +193,91 @@ export function resetDrink(
   };
 }
 
+export function crashDrinkPrice(
+  drink: Drink,
+  now: number,
+  historyLimit: number,
+  progress = 1,
+  randomness: () => number = Math.random,
+): Drink {
+  const normalizedProgress = clamp(progress, 0, 1);
+  const crashRange = Math.max(0.02, (drink.basePrice - drink.minPrice) * 0.12);
+  const crashFloorTarget = drink.minPrice + crashRange * randomness();
+  const target =
+    drink.basePrice - (drink.basePrice - crashFloorTarget) * normalizedProgress;
+  const pressure = drink.currentPrice > target ? 0.28 : 0.12;
+  const nextRaw = drink.currentPrice + (target - drink.currentPrice) * pressure;
+  const nextPrice = roundCurrency(
+    clampDrinkPrice(drink, defaultMarketConfig, nextRaw),
+  );
+  if (Math.abs(nextPrice - drink.currentPrice) < 1e-6) {
+    return drink;
+  }
+
+  return {
+    ...drink,
+    currentPrice: nextPrice,
+    history: pushHistory(drink.history, historyLimit, now, nextPrice),
+  };
+}
+
+export function restoreDrinkPriceAfterCrash(
+  drink: Drink,
+  now: number,
+  config: MarketConfig,
+): Drink {
+  return applyCrashRecovery(drink, config, now);
+}
+
+export function applyCrashRecovery(
+  drink: Drink,
+  config: MarketConfig,
+  now: number,
+): Drink {
+  const intervalMinutes = config.decayTickMs / 60000;
+  const recoveryRate = clamp(
+    Math.max(config.decayPercentPerMinute * 9, 0.06) * intervalMinutes,
+    0,
+    0.4,
+  );
+  const distanceToBase = drink.currentPrice - drink.basePrice;
+  if (distanceToBase >= 0) {
+    return drink;
+  }
+
+  if (Math.abs(distanceToBase) < 0.01) {
+    return drink;
+  }
+
+  const candidate = drink.currentPrice - distanceToBase * recoveryRate;
+  const nextPrice = clampDrinkPrice(drink, config, candidate);
+
+  if (Math.abs(nextPrice - drink.currentPrice) < 1e-6) {
+    return drink;
+  }
+
+  return {
+    ...drink,
+    currentPrice: nextPrice,
+    history: pushHistory(drink.history, config.historyLimit, now, nextPrice),
+  };
+}
+
+export function registerCrashSale(
+  drink: Drink,
+  now: number,
+  historyLimit: number,
+  progress = 1,
+): Drink {
+  const crashed = crashDrinkPrice(drink, now, historyLimit, progress);
+
+  return {
+    ...crashed,
+    lastSoldAt: now,
+    totalSales: crashed.totalSales + 1,
+  };
+}
+
 function pushHistory(
   history: Drink["history"],
   limit: number,

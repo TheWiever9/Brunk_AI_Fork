@@ -7,7 +7,7 @@ import {
 } from "./market-engine";
 
 const STORAGE_KEY = "beursfuif.market.v2";
-const VERSION = 6;
+const VERSION = 7;
 
 export const emptyState: MarketState = {
   version: VERSION,
@@ -17,6 +17,12 @@ export const emptyState: MarketState = {
   ui: {
     language: DEFAULT_LANGUAGE,
     mode: "dark",
+  },
+  stockCrash: {
+    active: false,
+    startedAt: null,
+    crashUntil: null,
+    recoveryUntil: null,
   },
   updatedAt: Date.now(),
 };
@@ -43,6 +49,7 @@ export function loadMarketState(): MarketState {
       parsed.version === 3 ||
       parsed.version === 4 ||
       parsed.version === 5 ||
+      parsed.version === 6 ||
       parsed.version === VERSION;
     if (!isKnownVersion) {
       return emptyState;
@@ -137,6 +144,21 @@ export function loadMarketState(): MarketState {
       ui: {
         language: resolveLanguageCode(parsed.ui?.language),
         mode: parsed.ui?.mode === "light" ? "light" : "dark",
+      },
+      stockCrash: {
+        active: parsed.stockCrash?.active === true,
+        startedAt:
+          typeof parsed.stockCrash?.startedAt === "number"
+            ? parsed.stockCrash.startedAt
+            : null,
+        crashUntil:
+          typeof parsed.stockCrash?.crashUntil === "number"
+            ? parsed.stockCrash.crashUntil
+            : null,
+        recoveryUntil:
+          typeof parsed.stockCrash?.recoveryUntil === "number"
+            ? parsed.stockCrash.recoveryUntil
+            : null,
       },
     };
   } catch {

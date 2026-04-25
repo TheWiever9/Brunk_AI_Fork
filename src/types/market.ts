@@ -59,11 +59,19 @@ export type UiPreferences = {
   mode: UiMode;
 };
 
+export type StockCrashState = {
+  active: boolean;
+  startedAt: number | null;
+  crashUntil: number | null;
+  recoveryUntil: number | null;
+};
+
 export type MarketState = {
   version: number;
   drinks: Drink[];
   orders: Order[];
   config: MarketConfig;
   ui: UiPreferences;
+  stockCrash: StockCrashState;
   updatedAt: number;
 };

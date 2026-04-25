@@ -19,6 +19,7 @@ import {
   Save,
   Search,
   SlidersHorizontal,
+  TrendingDown,
   Trash2,
   Upload,
   WalletCards,
@@ -209,6 +210,9 @@ export function AdminScreen() {
     removeDrink,
     updateDrinkBounds,
     updateConfig,
+    startStockCrash,
+    stopStockCrash,
+    clearAll,
   } = useMarket();
   const language = state.ui.language;
   const uiMode = state.ui.mode;
@@ -228,6 +232,8 @@ export function AdminScreen() {
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [isPayDialogOpen, setIsPayDialogOpen] = useState(false);
   const [isAddDrinkDialogOpen, setIsAddDrinkDialogOpen] = useState(false);
+  const [isCrashDialogOpen, setIsCrashDialogOpen] = useState(false);
+  const [resetConfirmStep, setResetConfirmStep] = useState<0 | 1 | 2>(0);
   const [drinkSearchQuery, setDrinkSearchQuery] = useState("");
   const [drinkTablePage, setDrinkTablePage] = useState(0);
   const [drinkTablePageSize, setDrinkTablePageSize] = useState(
@@ -275,10 +281,7 @@ export function AdminScreen() {
   >({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const drinks = useMemo(
-    () => [...state.drinks].sort((a, b) => b.currentPrice - a.currentPrice),
-    [state.drinks],
-  );
+  const drinks = state.drinks;
 
   const productPagesCount = Math.max(
     1,
@@ -382,6 +385,10 @@ export function AdminScreen() {
     () => state.orders.find((order) => order.status === "open") ?? null,
     [state.orders],
   );
+  const isCrashRecovering =
+    !state.stockCrash.active &&
+    state.stockCrash.recoveryUntil !== null &&
+    state.stockCrash.recoveryUntil > state.updatedAt;
 
   const paidOrders = useMemo(
     () =>
@@ -457,6 +464,7 @@ export function AdminScreen() {
       state.drinks,
       openOrder,
       state.config,
+      state.stockCrash.active,
     );
     const byId = new Map(state.drinks.map((drink) => [drink.id, drink]));
     const quantityById = new Map<string, number>();
@@ -509,7 +517,7 @@ export function AdminScreen() {
       roundingDelta,
       priceChanges,
     };
-  }, [openOrder, state.config, state.drinks]);
+  }, [openOrder, state.config, state.drinks, state.stockCrash.active]);
 
   const analytics = useMemo(() => {
     const paidOrdersAll = state.orders.filter(
@@ -1076,6 +1084,45 @@ export function AdminScreen() {
     setConfirmAction(null);
   };
 
+  const toggleStockCrash = () => {
+    if (state.stockCrash.active) {
+      stopStockCrash();
+      toast.success(
+        tr(
+          "Stock crash gestopt. De markt herstelt versneld.",
+          "Stock crash stopped. The market is recovering faster.",
+        ),
+      );
+      return;
+    }
+
+    setIsCrashDialogOpen(true);
+  };
+
+  const confirmStartStockCrash = () => {
+    startStockCrash();
+    setIsCrashDialogOpen(false);
+    toast.success(
+      tr(
+        "Stock crash gestart. Prijzen duiken richting minimum.",
+        "Stock crash started. Prices are dropping near minimum.",
+      ),
+    );
+  };
+
+  const resetEverything = async () => {
+    clearAll();
+    clearAppLocalStorage();
+    await clearAppCaches();
+    setResetConfirmStep(0);
+    toast.success(
+      tr(
+        "Alles is gewist. Je kan opnieuw beginnen.",
+        "Everything has been cleared. You can start over.",
+      ),
+    );
+  };
+
   return (
     <div className="grid gap-5 lg:h-[calc(100dvh-120px)] lg:grid-cols-[280px_1fr] lg:overflow-hidden">
       <aside className="h-full rounded-xl border border-border bg-card p-3 lg:flex lg:h-full lg:flex-col">
@@ -1160,6 +1207,58 @@ export function AdminScreen() {
             : "lg:overflow-y-auto lg:pr-1",
         ].join(" ")}
       >
+        <Card className="border-border/70">
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              <div
+                className={[
+                  "flex h-10 w-10 items-center justify-center rounded-lg border",
+                  state.stockCrash.active
+                    ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-300"
+                    : "border-border bg-muted/30 text-muted-foreground",
+                ].join(" ")}
+              >
+                <TrendingDown className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold">
+                  {tr("Stock crash", "Stock crash")}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {state.stockCrash.active
+                    ? tr(
+                        "Actief: prijzen schommelen rond het minimum.",
+                        "Active: prices are moving around minimum.",
+                      )
+                    : isCrashRecovering
+                      ? tr(
+                          "Herstel: de markt klimt sneller terug naar normaal.",
+                          "Recovery: the market is climbing back faster.",
+                        )
+                    : tr(
+                        "Niet actief: prijzen volgen de normale markt.",
+                        "Inactive: prices follow the normal market.",
+                      )}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant={state.stockCrash.active ? "outline" : "default"}
+              className="gap-2 sm:min-w-44"
+              onClick={toggleStockCrash}
+              disabled={!state.stockCrash.active && drinks.length === 0}
+            >
+              <TrendingDown className="h-4 w-4" />
+              {state.stockCrash.active
+                ? tr("Crash stoppen", "Stop crash")
+                : isCrashRecovering
+                  ? tr("Nieuwe crash starten", "Start new crash")
+                : tr("Crash starten", "Start crash")}
+            </Button>
+          </CardContent>
+        </Card>
+
         {activeTab === "kassa" && (
           <>
             <div className="grid gap-4 sm:grid-cols-3">
@@ -2318,6 +2417,29 @@ export function AdminScreen() {
                           Geavanceerde waarden opslaan
                         </Button>
                       </div>
+
+                      <div className="rounded-lg border border-red-500/35 bg-red-500/10 p-4">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div>
+                            <p className="text-sm font-semibold text-red-200">
+                              Alles resetten
+                            </p>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              Verwijdert alle drankjes, bestellingen,
+                              prijshistoriek en lokale app-cache.
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            className="gap-2"
+                            onClick={() => setResetConfirmStep(1)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            Reset alles
+                          </Button>
+                        </div>
+                      </div>
                     </>
                   )}
 
@@ -2859,6 +2981,90 @@ export function AdminScreen() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={isCrashDialogOpen} onOpenChange={setIsCrashDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {tr("Stock crash starten?", "Start stock crash?")}
+            </DialogTitle>
+            <DialogDescription>
+              {tr(
+                "De prijzen zakken geleidelijk richting hun minimum en blijven daar schommelen tot je de crash stopt. Na het stoppen herstelt de markt versneld, zonder terug te springen naar de basisprijs.",
+                "Prices will gradually drop near their minimum and keep moving there until you stop the crash. After stopping, the market recovers faster without jumping back to base price.",
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsCrashDialogOpen(false)}
+            >
+              {tr("Annuleer", "Cancel")}
+            </Button>
+            <Button type="button" onClick={confirmStartStockCrash}>
+              {tr("Start crash", "Start crash")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={resetConfirmStep > 0}
+        onOpenChange={(open) => {
+          if (!open) {
+            setResetConfirmStep(0);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {resetConfirmStep === 1
+                ? tr("Alles resetten?", "Reset everything?")
+                : tr("Laatste bevestiging", "Final confirmation")}
+            </DialogTitle>
+            <DialogDescription>
+              {resetConfirmStep === 1
+                ? tr(
+                    "Dit verwijdert alle drankjes, bestellingen, prijshistoriek en lokale app-cache.",
+                    "This removes all drinks, orders, price history, and local app cache.",
+                  )
+                : tr(
+                    "Deze actie kan niet ongedaan gemaakt worden. Bevestig nog een keer om volledig opnieuw te beginnen.",
+                    "This cannot be undone. Confirm one more time to start over completely.",
+                  )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setResetConfirmStep(0)}
+            >
+              {tr("Annuleer", "Cancel")}
+            </Button>
+            {resetConfirmStep === 1 ? (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => setResetConfirmStep(2)}
+              >
+                {tr("Ik begrijp het", "I understand")}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => void resetEverything()}
+              >
+                {tr("Definitief wissen", "Clear permanently")}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog
         open={Boolean(confirmAction)}
         onOpenChange={(open) => {
@@ -3228,7 +3434,12 @@ function simulateOrderPayment(
   drinks: Drink[],
   order: Order,
   config: MarketConfig,
+  crashActive: boolean,
 ) {
+  if (crashActive) {
+    return drinks;
+  }
+
   const protectedDrinkIds = new Set(
     order.items.filter((item) => item.quantity > 0).map((item) => item.drinkId),
   );
@@ -3317,6 +3528,27 @@ function isValidImageUrl(value: string) {
   }
 
   return /^https?:\/\//i.test(normalized);
+}
+
+function clearAppLocalStorage() {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  for (const key of Object.keys(window.localStorage)) {
+    if (key.startsWith("beursfuif.")) {
+      window.localStorage.removeItem(key);
+    }
+  }
+}
+
+async function clearAppCaches() {
+  if (typeof window === "undefined" || !("caches" in window)) {
+    return;
+  }
+
+  const cacheNames = await window.caches.keys();
+  await Promise.all(cacheNames.map((cacheName) => window.caches.delete(cacheName)));
 }
 
 function fileToDataUrl(file: File) {

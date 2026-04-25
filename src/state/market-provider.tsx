@@ -8,13 +8,17 @@ import {
 } from "react";
 import {
   applyDecay,
+  applyCrashRecovery,
   applyRandomFluctuation,
   clampDrinkPrice,
   createDrink,
+  crashDrinkPrice,
   defaultMarketConfig,
   lowerAfterOtherSale,
+  registerCrashSale,
   registerSale,
   resetDrink,
+  restoreDrinkPriceAfterCrash,
   roundCurrency,
   roundToIncrement,
 } from "@/lib/market-engine";
@@ -30,6 +34,7 @@ import type {
   MarketConfig,
   MarketState,
   Order,
+  StockCrashState,
   UiLanguage,
   UiMode,
 } from "@/types/market";
@@ -60,11 +65,16 @@ type MarketContextValue = {
   removeOrderItem: (orderId: string, drinkId: string) => void;
   markOrderPaid: (orderId: string) => void;
   resetDrinkPrice: (drinkId: string) => void;
+  startStockCrash: () => void;
+  stopStockCrash: () => void;
   updateConfig: (patch: Partial<MarketConfig>) => void;
   clearAll: () => void;
 };
 
 const MarketContext = createContext<MarketContextValue | null>(null);
+const STOCK_CRASH_DROP_MS = 2 * 60 * 1000;
+const STOCK_CRASH_RECOVERY_MS = 8 * 60 * 1000;
+const STOCK_CRASH_FAST_TICK_MS = 5000;
 
 export function MarketProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<MarketState>(() => loadMarketState());
@@ -97,23 +107,57 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const isRecovering =
+      state.stockCrash.recoveryUntil !== null &&
+      state.stockCrash.recoveryUntil > Date.now();
+    const tickMs =
+      state.stockCrash.active || isRecovering
+        ? Math.min(STOCK_CRASH_FAST_TICK_MS, state.config.decayTickMs)
+        : state.config.decayTickMs;
+
     const tick = window.setInterval(() => {
       setState((prev) => {
         const now = Date.now();
-        const drinks = prev.drinks.map((drink) => {
-          const decayed = applyDecay(drink, prev.config, now);
-          return applyRandomFluctuation(decayed, prev.config, now);
-        });
+        const crashProgress = getStockCrashProgress(prev.stockCrash, now);
+        const drinks = prev.stockCrash.active
+          ? prev.drinks.map((drink) =>
+              crashDrinkPrice(
+                drink,
+                now,
+                prev.config.historyLimit,
+                crashProgress,
+              ),
+            )
+          : prev.stockCrash.recoveryUntil && now < prev.stockCrash.recoveryUntil
+            ? prev.drinks.map((drink) => {
+                const recovered = applyCrashRecovery(drink, prev.config, now);
+                return applyRandomFluctuation(recovered, prev.config, now);
+              })
+          : prev.drinks.map((drink) => {
+              const decayed = applyDecay(drink, prev.config, now);
+              return applyRandomFluctuation(decayed, prev.config, now);
+            });
         return {
           ...prev,
+          stockCrash:
+            prev.stockCrash.recoveryUntil && now >= prev.stockCrash.recoveryUntil
+              ? {
+                  ...prev.stockCrash,
+                  recoveryUntil: null,
+                }
+              : prev.stockCrash,
           drinks,
           updatedAt: now,
         };
       });
-    }, state.config.decayTickMs);
+    }, tickMs);
 
     return () => window.clearInterval(tick);
-  }, [state.config.decayTickMs]);
+  }, [
+    state.config.decayTickMs,
+    state.stockCrash.active,
+    state.stockCrash.recoveryUntil,
+  ]);
 
   useEffect(() => {
     for (const drink of state.drinks) {
@@ -162,7 +206,14 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           drinks: [
             ...prev.drinks,
-            createDrink(drinkId, cleanName, basePrice, now, imageUrl),
+            prev.stockCrash.active
+              ? crashDrinkPrice(
+                  createDrink(drinkId, cleanName, basePrice, now, imageUrl),
+                  now,
+                  prev.config.historyLimit,
+                  getStockCrashProgress(prev.stockCrash, now),
+                )
+              : createDrink(drinkId, cleanName, basePrice, now, imageUrl),
           ],
           updatedAt: now,
         }));
@@ -201,16 +252,18 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
               roundCurrency(drink.maxPrice ?? fallbackMax),
             );
             const nextCurrent = roundCurrency(
-              clampDrinkPrice(
-                {
-                  ...drink,
-                  basePrice: normalizedBase,
-                  minPrice: nextMin,
-                  maxPrice: nextMax,
-                },
-                prev.config,
-                drink.currentPrice,
-              ),
+              prev.stockCrash.active
+                ? nextMin
+                : clampDrinkPrice(
+                    {
+                      ...drink,
+                      basePrice: normalizedBase,
+                      minPrice: nextMin,
+                      maxPrice: nextMax,
+                    },
+                    prev.config,
+                    drink.currentPrice,
+                  ),
             );
 
             return {
@@ -244,15 +297,17 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
             const nextMin = Math.max(0, roundCurrency(patch.minPrice));
             const nextMax = Math.max(nextMin, roundCurrency(patch.maxPrice));
             const nextCurrent = roundCurrency(
-              clampDrinkPrice(
-                {
-                  ...drink,
-                  minPrice: nextMin,
-                  maxPrice: nextMax,
-                },
-                prev.config,
-                drink.currentPrice,
-              ),
+              prev.stockCrash.active
+                ? nextMin
+                : clampDrinkPrice(
+                    {
+                      ...drink,
+                      minPrice: nextMin,
+                      maxPrice: nextMax,
+                    },
+                    prev.config,
+                    drink.currentPrice,
+                  ),
             );
 
             return {
@@ -283,7 +338,15 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         const now = Date.now();
         setState((prev) => ({
           ...prev,
-          drinks: applySaleImpact(prev.drinks, drinkId, prev.config, now),
+          drinks: prev.stockCrash.active
+            ? applyCrashSaleImpact(
+                prev.drinks,
+                drinkId,
+                prev.config,
+                now,
+                getStockCrashProgress(prev.stockCrash, now),
+              )
+            : applySaleImpact(prev.drinks, drinkId, prev.config, now),
           updatedAt: now,
         }));
       },
@@ -434,6 +497,8 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
                 prev.config,
                 now + saleOffset,
                 protectedDrinkIds,
+                prev.stockCrash.active,
+                getStockCrashProgress(prev.stockCrash, now + saleOffset),
               );
               saleOffset += 1;
             }
@@ -478,8 +543,46 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           drinks: prev.drinks.map((drink) =>
             drink.id === drinkId
-              ? resetDrink(drink, now, prev.config.historyLimit)
+              ? prev.stockCrash.active
+                ? crashDrinkPrice(drink, now, prev.config.historyLimit)
+                : resetDrink(drink, now, prev.config.historyLimit)
               : drink,
+          ),
+          updatedAt: now,
+        }));
+      },
+      startStockCrash: () => {
+        const now = Date.now();
+        setState((prev) => ({
+          ...prev,
+          stockCrash: {
+            active: true,
+            startedAt: prev.stockCrash.active
+              ? prev.stockCrash.startedAt
+              : now,
+            crashUntil: prev.stockCrash.active
+              ? prev.stockCrash.crashUntil
+              : now + STOCK_CRASH_DROP_MS,
+            recoveryUntil: null,
+          },
+          drinks: prev.drinks.map((drink) =>
+            crashDrinkPrice(drink, now, prev.config.historyLimit, 0),
+          ),
+          updatedAt: now,
+        }));
+      },
+      stopStockCrash: () => {
+        const now = Date.now();
+        setState((prev) => ({
+          ...prev,
+          stockCrash: {
+            active: false,
+            startedAt: null,
+            crashUntil: null,
+            recoveryUntil: now + STOCK_CRASH_RECOVERY_MS,
+          },
+          drinks: prev.drinks.map((drink) =>
+            restoreDrinkPriceAfterCrash(drink, now, prev.config),
           ),
           updatedAt: now,
         }));
@@ -561,7 +664,19 @@ function applySaleImpact(
   config: MarketConfig,
   now: number,
   protectedDrinkIds: ReadonlySet<string> = new Set(),
+  crashActive = false,
+  crashProgress = 1,
 ) {
+  if (crashActive) {
+    return applyCrashSaleImpact(
+      drinks,
+      soldDrinkId,
+      config,
+      now,
+      crashProgress,
+    );
+  }
+
   return drinks.map((drink) =>
     drink.id === soldDrinkId
       ? registerSale(drink, config, now)
@@ -569,4 +684,29 @@ function applySaleImpact(
         ? drink
         : lowerAfterOtherSale(drink, config, now),
   );
+}
+
+function applyCrashSaleImpact(
+  drinks: Drink[],
+  soldDrinkId: string,
+  config: MarketConfig,
+  now: number,
+  crashProgress = 1,
+) {
+  return drinks.map((drink) =>
+    drink.id === soldDrinkId
+      ? registerCrashSale(drink, now, config.historyLimit, crashProgress)
+      : crashDrinkPrice(drink, now, config.historyLimit, crashProgress),
+  );
+}
+
+function getStockCrashProgress(stockCrash: StockCrashState, now: number) {
+  if (!stockCrash.active) {
+    return 0;
+  }
+
+  const startedAt = stockCrash.startedAt ?? now;
+  const crashUntil = stockCrash.crashUntil ?? startedAt + STOCK_CRASH_DROP_MS;
+  const duration = Math.max(1, crashUntil - startedAt);
+  return Math.min(Math.max((now - startedAt) / duration, 0), 1);
 }
